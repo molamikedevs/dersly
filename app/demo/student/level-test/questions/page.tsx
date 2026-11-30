@@ -11,6 +11,7 @@ export default function DemoLevelTestQuestions() {
     <QuestionsScreen
       quizId={DEMO_QUIZ.quizId}
       questions={DEMO_QUIZ.questions}
+      sectionGroups={DEMO_QUIZ.sectionGroups}
       storageKey={DEMO_TEST_KEY}
     />
   );

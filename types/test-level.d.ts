@@ -22,6 +22,12 @@ type TestQuestion = {
   options: { id: string; text: string }[];
 };
 
+type QuestionSectionGroup = {
+  section: TestSection;
+  label: string;
+  items: { question: TestQuestion; index: number }[];
+};
+
 type StoredAnswer = {
   optionId?: string;
   tokens?: string[];
@@ -45,10 +51,4 @@ type RecommendedMaterial = {
   title: string;
   kind: string;
   level: string | null;
-};
-
-type QuestionSectionGroup = {
-  section: TestSection;
-  label: string;
-  items: { question: TestQuestion; index: number }[];
 };
