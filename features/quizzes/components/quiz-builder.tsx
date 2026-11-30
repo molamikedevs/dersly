@@ -112,13 +112,18 @@ export default function QuizBuilder({
     setQuestions((prev) =>
       prev.map((q) => {
         if (q.key !== key) return q;
-        const wasCorrect = q.correctAnswer === q.options[index];
+        const prevValue = q.options[index];
+        const wasCorrect =
+          prevValue.trim().length > 0 && q.correctAnswer === prevValue;
+        const hasNoAnswerYet =
+          q.correctAnswer.trim().length === 0 && index === 0;
         const nextOptions = [...q.options];
         nextOptions[index] = value;
+
         return {
           ...q,
           options: nextOptions,
-          correctAnswer: wasCorrect || index === 0 ? value : q.correctAnswer,
+          correctAnswer: wasCorrect || hasNoAnswerYet ? value : q.correctAnswer,
         };
       }),
     );
@@ -190,10 +195,13 @@ export default function QuizBuilder({
       const filteredOptions = q.options
         .map((opt) => opt.trim())
         .filter(Boolean);
+      const trimmedCorrect = q.correctAnswer.trim();
       const correct =
         q.kind === 'word_bank'
-          ? (filteredOptions[0] ?? q.correctAnswer.trim())
-          : q.correctAnswer.trim();
+          ? filteredOptions.includes(trimmedCorrect)
+            ? trimmedCorrect
+            : (filteredOptions[0] ?? trimmedCorrect)
+          : trimmedCorrect;
 
       return {
         kind: q.kind,
@@ -382,33 +390,43 @@ export default function QuizBuilder({
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {q.options.slice(0, 4).map((val, optIndex) => (
-                  <div
-                    key={optIndex}
-                    className="flex items-center gap-2 rounded-xl border border-border-subtle bg-secondary/50 px-3 py-1.5"
-                  >
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                        optIndex === 0
-                          ? 'bg-primary/15 text-primary'
-                          : 'bg-background/80 text-muted-foreground'
-                      }`}
+                {q.options.slice(0, 4).map((val, optIndex) => {
+                  const isCorrect =
+                    val.trim().length > 0 && q.correctAnswer === val;
+
+                  return (
+                    <div
+                      key={optIndex}
+                      className="flex items-center gap-2 rounded-xl border border-border-subtle bg-secondary/50 px-3 py-1.5"
                     >
-                      {optIndex === 0 ? 'Answer' : 'Word'}
-                    </span>
-                    <input
-                      type="text"
-                      value={val}
-                      onChange={(e) =>
-                        handleOptionChange(q.key, optIndex, e.target.value)
-                      }
-                      placeholder={
-                        optIndex === 0 ? 'Correct word' : 'Extra word'
-                      }
-                      className="h-8 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/55 focus:outline-none"
-                    />
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateQuestion(q.key, { correctAnswer: val })
+                        }
+                        aria-pressed={isCorrect}
+                        aria-label={`Mark word ${optIndex + 1} as the answer`}
+                        title="Click to mark as the correct word"
+                        className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase transition-colors ${
+                          isCorrect
+                            ? 'bg-primary text-primary-foreground'
+                            : 'bg-background/80 text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {isCorrect ? 'Answer' : 'Word'}
+                      </button>
+                      <input
+                        type="text"
+                        value={val}
+                        onChange={(e) =>
+                          handleOptionChange(q.key, optIndex, e.target.value)
+                        }
+                        placeholder={isCorrect ? 'Correct word' : 'Extra word'}
+                        className="h-8 min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground/55 focus:outline-none"
+                      />
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>

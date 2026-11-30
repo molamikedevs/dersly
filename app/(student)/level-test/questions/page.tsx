@@ -19,6 +19,7 @@ export default async function Page() {
     <QuestionsScreen
       quizId={data.quizId}
       questions={data.questions}
+      sectionGroups={data.sectionGroups}
       storageKey={progressKey(profile.id)}
     />
   );

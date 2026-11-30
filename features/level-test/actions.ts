@@ -33,12 +33,12 @@ export async function submitAttempt(
   try {
     const supabase = createClient(await cookies());
 
-    // Scoring, the level band and saving the attempt all happen in SQL
     const { data, error } = await supabase.rpc('submit_level_test', {
       p_quiz_id: quizId,
       p_answers: answers.map((answer) => ({
         question_id: answer.questionId,
-        option_id: answer.optionId,
+        option_id: answer.optionId ?? null,
+        text_answer: answer.textAnswer ?? null,
       })),
     });
 

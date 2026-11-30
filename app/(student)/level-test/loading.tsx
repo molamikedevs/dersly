@@ -1,32 +1,45 @@
 import { Skeleton } from '@/components/ui/skeleton';
 
-// Mirrors the level test start page block for block
 export default function Loading() {
   return (
-    <div aria-busy className="mx-auto flex w-full max-w-lg flex-col pb-10">
+    <div
+      aria-busy
+      className="mx-auto flex w-full max-w-xl flex-col gap-7 pb-14"
+    >
       <span role="status" className="sr-only">
         Loading the level test
       </span>
 
-      <Skeleton className="h-10 w-80 max-w-full sm:h-12" />
-      <Skeleton className="mt-2 h-10 w-48 sm:hidden" />
+      <Skeleton className="h-4 w-16" />
 
-      <Skeleton className="mt-5 h-4 w-full" />
-      <Skeleton className="mt-2 h-4 w-3/4" />
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-3.5 w-32" />
+        <Skeleton className="h-11 w-72 max-w-full sm:h-12" />
+        <Skeleton className="mt-1 h-4 w-full" />
+        <Skeleton className="h-4 w-2/3" />
+      </div>
 
-      <div className="mt-8 flex flex-col divide-y divide-border border-y border-border">
-        {['w-60', 'w-72', 'w-64'].map((width) => (
-          <div key={width} className="flex gap-4 py-4">
-            <Skeleton className="h-5 w-5 shrink-0" />
-            <Skeleton className={`h-5 ${width} max-w-full`} />
+      <div className="surface-card flex flex-col overflow-hidden">
+        {[0, 1, 2].map((index) => (
+          <div
+            key={index}
+            className="surface-row flex items-center gap-3.5 px-5 py-4"
+          >
+            <Skeleton className="size-9 shrink-0 rounded-xl" />
+            <div className="flex flex-1 flex-col gap-1.5">
+              <Skeleton className="h-4 w-48 max-w-full" />
+              <Skeleton className="h-3 w-64 max-w-full" />
+            </div>
           </div>
         ))}
       </div>
 
-      <Skeleton className="mt-6 h-4 w-full" />
-      <Skeleton className="mt-2 h-4 w-1/2" />
+      <Skeleton className="h-4 w-5/6" />
 
-      <Skeleton className="mt-8 h-12 w-full rounded-xl" />
+      <div className="flex flex-col gap-2.5 pt-1">
+        <Skeleton className="h-12 w-full rounded-xl" />
+        <Skeleton className="mx-auto h-9 w-24 rounded-xl" />
+      </div>
     </div>
   );
 }
