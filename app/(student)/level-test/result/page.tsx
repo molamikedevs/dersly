@@ -12,6 +12,13 @@ export default async function Result() {
   if (!success || !data || !isLevel(data.level)) redirect('/level-test');
 
   return (
-    <TestResult score={data.score} total={data.total} level={data.level} />
+    <TestResult
+      score={data.score}
+      total={data.total}
+      level={data.level}
+      previousLevel={data.previousLevel}
+      breakdown={data.breakdown}
+      materials={data.materials}
+    />
   );
 }

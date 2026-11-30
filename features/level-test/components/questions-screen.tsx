@@ -1,127 +1,99 @@
 'use client';
 
-import { AlertCircle, ArrowLeft, Loader2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  LayoutGrid,
+  Loader2,
+  X,
+} from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { useDerslyActions } from '@/features/app/actions-context';
 import { useAppRouter } from '@/features/app/app-mode';
 import { saveProgress, useSavedProgress } from '@/features/level-test/progress';
 import { cn } from '@/lib/utils';
+import ListeningPlayer from './listening-player';
+import QuestionMap from './question-map';
+import QuitTestDialog from './quit-test-dialog';
+import ReviewScreen from './review-screen';
+import WordBankInput from './word-bank-input';
 
 interface Props {
   quizId: string;
   questions: TestQuestion[];
-  // Where this student's answers are kept on the phone
+  sectionGroups: QuestionSectionGroup[];
   storageKey: string;
 }
 
 const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const ADVANCE_DELAY = 260;
 
-// Long enough to see the choice land, short enough not to wait for it
-const ADVANCE_DELAY = 300;
+const SECTION_LABELS: Record<TestSection, string> = {
+  grammar: 'Part 1 · Grammar & Vocabulary',
+  reading: 'Part 2 · Reading Comprehension',
+  listening: 'Part 3 · Listening Comprehension',
+};
 
-// Each question has its own address (?q=12), so the phone's back gesture
-// steps back one question instead of leaving the test.
-function goToQuestion(number: number, mode: 'push' | 'replace') {
-  const url = `?q=${number}`;
-  const state = { levelTestStep: number };
+const SECTION_ORDER: readonly TestSection[] = [
+  'grammar',
+  'reading',
+  'listening',
+];
 
-  if (mode === 'push') window.history.pushState(state, '', url);
-  else window.history.replaceState(state, '', url);
+function isQuestionAnswered(question: TestQuestion, answer?: StoredAnswer) {
+  if (!answer) return false;
+  if (question.questionType === 'word_bank') {
+    return Array.isArray(answer.tokens) && answer.tokens.length > 0;
+  }
+  return Boolean(answer.optionId);
 }
 
 export default function QuestionsScreen({
   quizId,
   questions,
+  sectionGroups,
   storageKey,
 }: Props) {
-  // Real or demo, the action and the result page come from the app mode
   const { submitAttempt } = useDerslyActions();
   const router = useAppRouter();
   const searchParams = useSearchParams();
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastIndex = useRef<number | null>(null);
 
   const saved = useSavedProgress(storageKey);
-  const [direction, setDirection] = useState<'forward' | 'back'>('forward');
-  const [shownIndex, setShownIndex] = useState<number | null>(null);
+  const [mobileMapOpen, setMobileMapOpen] = useState(false);
+  const [quitDialogOpen, setQuitDialogOpen] = useState(false);
   const [finished, setFinished] = useState(false);
   const [advancing, setAdvancing] = useState(false);
   const [pending, setPending] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Saved answers for this test only, and only for questions it still has
-  const answers: Record<string, string> = {};
+  const answers: Record<string, StoredAnswer> = {};
   if (saved && saved.quizId === quizId) {
     for (const question of questions) {
-      const optionId = saved.answers[question.id];
-      if (optionId) answers[question.id] = optionId;
+      const entry = saved.answers[question.id];
+      if (entry && isQuestionAnswered(question, entry)) {
+        answers[question.id] = entry;
+      }
     }
   }
 
   const total = questions.length;
-  const answeredCount = Object.keys(answers).length;
-  const firstUnanswered = questions.findIndex((q) => !answers[q.id]);
-  const allAnswered = firstUnanswered === -1;
+  const answeredIds = new Set(Object.keys(answers));
+  const firstUnanswered = questions.findIndex((q) => !answeredIds.has(q.id));
 
-  // The question in the address, never further than the first one left
-  // unanswered, so nobody can skip ahead by editing the link
-  const furthest = allAnswered ? total - 1 : firstUnanswered;
-  const requested = Number(searchParams.get('q')) - 1;
-  const index = Number.isInteger(requested)
-    ? Math.min(Math.max(requested, 0), furthest)
-    : furthest;
+  const rawParam = searchParams.get('q');
+  const isReview = rawParam === 'review';
+  const defaultIndex = firstUnanswered === -1 ? 0 : firstUnanswered;
+  const parsed = Number(rawParam) - 1;
+  const index =
+    !isReview && Number.isInteger(parsed)
+      ? Math.min(Math.max(parsed, 0), Math.max(total - 1, 0))
+      : defaultIndex;
 
-  // Slide the way the student is going, whether they used the buttons or
-  // the phone's back gesture
-  if (saved !== undefined && shownIndex !== index) {
-    if (shownIndex !== null) {
-      setDirection(index > shownIndex ? 'forward' : 'back');
-    }
-    setShownIndex(index);
-  }
-
-  const question = questions[index] as TestQuestion | undefined;
-  const chosen = question ? (answers[question.id] ?? null) : null;
-  const isLast = index === total - 1;
-
-  // Coming back to a test left half done: say so once, on arrival
-  const [arrived, setArrived] = useState(false);
-  const [resumedWith, setResumedWith] = useState(0);
-
-  if (saved !== undefined && !arrived) {
-    setArrived(true);
-    setResumedWith(searchParams.get('q') ? 0 : answeredCount);
-  }
-
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  // Keep the address in step with the question on screen, and move focus to
-  // the new question so screen readers read it out. Stops once the test is
-  // finished: rewriting the address then would cancel the move to the result.
-  useEffect(() => {
-    if (saved === undefined || finished) return;
-
-    if (searchParams.get('q') !== String(index + 1)) {
-      goToQuestion(index + 1, 'replace');
-    }
-
-    if (lastIndex.current !== null && lastIndex.current !== index) {
-      headingRef.current?.focus({ preventScroll: true });
-      if (window.scrollY > 0) window.scrollTo({ top: 0 });
-    }
-
-    lastIndex.current = index;
-  }, [index, saved, searchParams, finished]);
-
-  if (!question) {
+  if (total === 0) {
     return (
       <p className="mx-auto w-full max-w-lg text-base text-muted-foreground">
         The test has no questions yet. Ask your teacher.
@@ -141,13 +113,11 @@ export default function QuestionsScreen({
     );
   }
 
-  // The page is rendered on the server, which cannot see saved answers.
-  // Wait one moment for them instead of flashing question 1.
   if (saved === undefined) {
     return (
       <div
         aria-busy
-        className="mx-auto min-h-[70svh] w-full max-w-lg"
+        className="mx-auto min-h-[70svh] w-full max-w-4xl"
         role="status"
       >
         <span className="sr-only">Loading your answers</span>
@@ -155,56 +125,80 @@ export default function QuestionsScreen({
     );
   }
 
-  const currentId = question.id;
+  function stopAudio() {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
 
-  function handleSelect(optionId: string) {
-    if (advancing || pending) return;
+  function navigateTo(step: string) {
+    if (timer.current) clearTimeout(timer.current);
+    stopAudio();
+    setAdvancing(false);
+    setMobileMapOpen(false);
+    window.history.pushState({ levelTestStep: step }, '', `?q=${step}`);
+    if (window.scrollY > 0) window.scrollTo({ top: 0 });
+  }
+
+  function handleConfirmQuit() {
+    if (timer.current) clearTimeout(timer.current);
+    stopAudio();
+    saveProgress(storageKey, null);
+    setQuitDialogOpen(false);
+    router.replace('/');
+  }
+
+  const question = questions[index];
+  const currentAnswer = question ? answers[question.id] : undefined;
+  const isAnswered = question ? answeredIds.has(question.id) : false;
+  const isLast = index === total - 1;
+
+  function handleSelectOption(optionId: string) {
+    if (!question || advancing || pending) return;
 
     setSubmitError(null);
     saveProgress(storageKey, {
       quizId,
-      answers: { ...answers, [currentId]: optionId },
+      answers: { ...answers, [question.id]: { optionId } },
     });
-
-    if (isLast) return;
 
     setAdvancing(true);
     timer.current = setTimeout(() => {
       setAdvancing(false);
-      goToQuestion(index + 2, 'push');
+      navigateTo(isLast ? 'review' : String(index + 2));
     }, ADVANCE_DELAY);
   }
 
-  function handleNext() {
-    goToQuestion(index + 2, 'push');
-  }
-
-  function handleBack() {
-    if (index === 0) return;
-
-    // Step back through the history this test added, so the phone's own
-    // back gesture and this button stay in agreement
-    const state = window.history.state as { levelTestStep?: number } | null;
-    if (state?.levelTestStep === index + 1 && index > 0) {
-      window.history.back();
+  function handleTokensChange(tokens: string[]) {
+    if (!question || pending) return;
+    setSubmitError(null);
+    const nextAnswers = { ...answers };
+    if (tokens.length === 0) {
+      delete nextAnswers[question.id];
     } else {
-      goToQuestion(index, 'replace');
+      nextAnswers[question.id] = { tokens };
     }
+    saveProgress(storageKey, { quizId, answers: nextAnswers });
   }
 
   async function handleFinish() {
-    if (!allAnswered || pending) return;
+    if (answeredIds.size === 0 || pending) return;
 
     setPending(true);
     setSubmitError(null);
 
-    const result = await submitAttempt({
-      quizId,
-      answers: questions.map((q) => ({
-        questionId: q.id,
-        optionId: answers[q.id],
-      })),
-    });
+    const payload: TestAnswer[] = [];
+    for (const q of questions) {
+      const ans = answers[q.id];
+      if (!ans) continue;
+      if (q.questionType === 'word_bank' && ans.tokens?.length) {
+        payload.push({ questionId: q.id, textAnswer: ans.tokens.join(' ') });
+      } else if (ans.optionId) {
+        payload.push({ questionId: q.id, optionId: ans.optionId });
+      }
+    }
+
+    const result = await submitAttempt({ quizId, answers: payload });
 
     if (!result.success) {
       setPending(false);
@@ -214,161 +208,262 @@ export default function QuestionsScreen({
       return;
     }
 
-    // Saved for good now, so the copy on the phone can go
+    stopAudio();
     setFinished(true);
     saveProgress(storageKey, null);
     router.replace('/level-test/result');
   }
 
+  const mapPanel = (
+    <QuestionMap
+      sectionGroups={sectionGroups}
+      answeredIds={answeredIds}
+      total={total}
+      currentIndex={isReview ? null : index}
+      onSelectQuestion={(targetIdx) => navigateTo(String(targetIdx + 1))}
+    />
+  );
+
+  if (isReview) {
+    const unansweredItems = questions
+      .map((q, idx) => ({ question: q, index: idx }))
+      .filter(({ question: q }) => !answeredIds.has(q.id));
+
+    return (
+      <>
+        <ReviewScreen
+          total={total}
+          answeredCount={answeredIds.size}
+          unansweredItems={unansweredItems}
+          pending={pending}
+          submitError={submitError}
+          questionMap={mapPanel}
+          onBack={() => navigateTo(String(total))}
+          onJumpTo={(idx) => navigateTo(String(idx + 1))}
+          onFinish={handleFinish}
+          onRequestQuit={() => setQuitDialogOpen(true)}
+        />
+        <QuitTestDialog
+          open={quitDialogOpen}
+          onCancel={() => setQuitDialogOpen(false)}
+          onConfirmQuit={handleConfirmQuit}
+        />
+      </>
+    );
+  }
+
+  if (!question) return null;
+
   return (
-    <div className="mx-auto flex min-h-[70svh] w-full max-w-lg flex-col">
-      <div className="flex items-center gap-3">
+    <div className="mx-auto flex min-h-[70svh] w-full max-w-4xl flex-col gap-6 pb-16">
+      <div className="flex items-center justify-between gap-3">
         <button
           type="button"
-          onClick={handleBack}
-          disabled={index === 0 || pending}
-          aria-label="Previous question"
-          className="-ml-2.5 flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-full text-muted-foreground transition-[scale,color,background-color] duration-150 ease-out select-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.94] disabled:pointer-events-none disabled:opacity-0"
+          onClick={() => setQuitDialogOpen(true)}
+          disabled={pending}
+          className="text-xs font-medium text-muted-foreground transition-colors hover:text-destructive"
         >
-          <ArrowLeft className="size-5" aria-hidden />
+          Quit test
         </button>
 
-        <div
-          role="progressbar"
-          aria-label="Answered"
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuenow={answeredCount}
-          aria-valuetext={`${answeredCount} of ${total} answered`}
-          className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
-        >
-          <div
-            className="h-full origin-left rounded-full bg-primary transition-transform duration-300 ease-out"
-            style={{ transform: `scaleX(${answeredCount / total})` }}
-          />
-        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+            Question <span className="text-foreground">{index + 1}</span> of{' '}
+            {total}
+          </span>
 
-        <p className="shrink-0 text-sm font-medium text-muted-foreground tabular-nums">
-          <span className="sr-only">Question </span>
-          <span className="text-foreground">{index + 1}</span> of {total}
-        </p>
+          <button
+            type="button"
+            onClick={() => setMobileMapOpen(true)}
+            aria-label="All questions"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-input-border/80 bg-secondary/75 px-2.5 text-xs font-semibold text-foreground lg:hidden"
+          >
+            <LayoutGrid className="size-3.5 text-primary" aria-hidden />
+            <span>Map</span>
+          </button>
+        </div>
       </div>
 
-      {resumedWith > 0 && index === firstUnanswered && (
-        <p role="status" className="mt-6 text-[15px] text-muted-foreground">
-          Welcome back. Your first {resumedWith}{' '}
-          {resumedWith === 1 ? 'answer is' : 'answers are'} saved.
-        </p>
-      )}
+      <div className="grid grid-cols-3 gap-2">
+        {SECTION_ORDER.map((sec) => (
+          <div
+            key={sec}
+            className={cn(
+              'flex items-center rounded-xl border px-3 py-2 text-xs font-semibold transition-colors',
+              question.section === sec
+                ? 'border-primary/40 bg-primary/10 text-primary'
+                : 'border-border-subtle bg-card text-muted-foreground',
+            )}
+          >
+            <span className="truncate">{SECTION_LABELS[sec]}</span>
+          </div>
+        ))}
+      </div>
 
-      {/* The key restarts the entrance on every question. It slides in from
-          the side the student is heading. Reduced motion is handled in
-          globals.css. */}
-      <div
-        key={question.id}
-        className={cn(
-          'mt-10 flex flex-1 animate-in flex-col duration-200 ease-out fade-in-0',
-          direction === 'forward'
-            ? 'slide-in-from-right-4'
-            : 'slide-in-from-left-4',
-        )}
-      >
-        <h1
-          ref={headingRef}
-          id="question-prompt"
-          tabIndex={-1}
-          className="font-serif text-3xl leading-tight font-medium tracking-tight text-balance wrap-break-word text-foreground outline-none sm:text-4xl"
-        >
-          {question.prompt}
-        </h1>
-
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
         <div
-          role="group"
-          aria-labelledby="question-prompt"
-          className="mt-8 flex flex-col gap-3"
+          key={question.id}
+          className="flex animate-in flex-col duration-200 ease-out fade-in-0"
         >
-          {question.options.map((option, optionIndex) => {
-            const isChosen = chosen === option.id;
+          <p className="text-xs font-semibold text-primary">
+            {SECTION_LABELS[question.section]} · Question {index + 1}
+          </p>
 
-            return (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={isChosen}
-                disabled={pending}
-                onClick={() => handleSelect(option.id)}
-                className={cn(
-                  'flex min-h-15 w-full touch-manipulation items-center gap-4 rounded-2xl border px-5 py-3.5 text-left select-none',
-                  'transition-[scale,background-color,border-color,color] duration-150 ease-out active:scale-[0.98]',
-                  'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none',
-                  'disabled:cursor-default',
-                  isChosen
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-foreground hover:border-input-border',
-                )}
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'w-4 shrink-0 font-mono text-sm',
-                    isChosen
-                      ? 'text-primary-foreground/80'
-                      : 'text-muted-foreground',
-                  )}
-                >
-                  {LETTERS[optionIndex]}
-                </span>
-                <span className="min-w-0 text-lg leading-snug font-medium wrap-break-word">
-                  {option.text}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-auto flex flex-col gap-3 pt-10">
-          {submitError && (
-            <p
-              role="alert"
-              className="flex gap-3 rounded-xl bg-destructive-subtle px-4 py-3 text-[15px] leading-snug text-destructive-subtle-foreground"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-              {submitError}
-            </p>
+          {question.section === 'reading' && question.passage && (
+            <div className="surface-card mt-3 flex flex-col gap-2 p-5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <BookOpen className="size-3.5 text-primary" aria-hidden />
+                Read the passage
+              </div>
+              <p className="text-[15px] leading-relaxed text-foreground">
+                {question.passage}
+              </p>
+            </div>
           )}
 
-          {isLast && allAnswered ? (
+          {question.section === 'listening' && (
+            <ListeningPlayer
+              key={question.id}
+              audioUrl={question.audioUrl}
+              transcript={question.passage || question.prompt}
+            />
+          )}
+
+          <h1 className="mt-4 font-serif text-3xl leading-tight font-medium tracking-tight text-balance wrap-break-word text-foreground sm:text-4xl">
+            {question.prompt}
+          </h1>
+
+          {question.questionType === 'word_bank' ? (
+            <WordBankInput
+              wordBank={question.wordBank}
+              selectedTokens={currentAnswer?.tokens ?? []}
+              disabled={pending}
+              onChange={handleTokensChange}
+            />
+          ) : (
+            <div className="mt-7 flex flex-col gap-3">
+              {question.options.map((option, optionIndex) => {
+                const isChosen = currentAnswer?.optionId === option.id;
+
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={isChosen}
+                    disabled={pending}
+                    onClick={() => handleSelectOption(option.id)}
+                    className={cn(
+                      'flex min-h-14 w-full touch-manipulation items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left select-none',
+                      'transition-[scale,background-color,border-color,color] duration-150 ease-out active:scale-[0.98]',
+                      isChosen
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border-subtle bg-card text-foreground hover:border-primary/45',
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'flex size-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold',
+                        isChosen
+                          ? 'bg-primary-foreground/15 text-primary-foreground'
+                          : 'bg-secondary text-muted-foreground',
+                      )}
+                    >
+                      {LETTERS[optionIndex]}
+                    </span>
+                    <span className="min-w-0 text-base leading-snug font-medium wrap-break-word sm:text-lg">
+                      {option.text}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="mt-7 flex items-center justify-between gap-4 border-t border-border-subtle pt-5">
             <button
               type="button"
-              onClick={handleFinish}
-              disabled={pending}
-              className="flex h-12 w-full touch-manipulation items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-semibold text-primary-foreground transition-[scale,background-color] duration-150 ease-out select-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none active:scale-[0.97] disabled:opacity-70"
+              onClick={() => navigateTo(String(index))}
+              disabled={index === 0 || pending}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
             >
-              {pending && (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              )}
-              {pending ? 'Working out your level' : 'See my level'}
+              <ArrowLeft className="size-4" aria-hidden />
+              Previous
             </button>
-          ) : (
-            chosen &&
-            !advancing && (
-              // Back on a question already answered: carry on without
-              // changing it
+
+            <div className="flex items-center gap-2.5">
+              {question.questionType === 'word_bank' &&
+              isAnswered &&
+              !isLast ? (
+                <button
+                  type="button"
+                  onClick={() => navigateTo(String(index + 2))}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                >
+                  Next question
+                  <ArrowRight className="size-4" aria-hidden />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateTo(isLast ? 'review' : String(index + 2))
+                  }
+                  className="inline-flex h-10 items-center rounded-xl px-3.5 text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  {isAnswered ? (isLast ? 'Review' : 'Next') : 'Skip for now'}
+                </button>
+              )}
+
+              {isLast && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('review')}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90"
+                >
+                  Review & finish
+                  <ArrowRight className="size-4" aria-hidden />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <aside className="surface-card hidden p-5 lg:block">{mapPanel}</aside>
+      </div>
+
+      {mobileMapOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="All questions"
+          className="fixed inset-0 z-50 flex items-end bg-black/60 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileMapOpen(false)}
+        >
+          <div
+            className="surface-card w-full rounded-t-2xl rounded-b-none border-x-0 border-b-0 p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-4 flex items-center justify-end">
               <button
                 type="button"
-                onClick={handleNext}
-                className="flex h-12 w-full touch-manipulation items-center justify-center rounded-xl border border-input-border px-6 text-base font-semibold text-foreground transition-[scale,background-color] duration-150 ease-out select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.97]"
+                onClick={() => setMobileMapOpen(false)}
+                aria-label="Close question map"
+                className="flex size-8 items-center justify-center rounded-lg bg-secondary text-muted-foreground hover:text-foreground"
               >
-                Next question
+                <X className="size-4" aria-hidden />
               </button>
-            )
-          )}
-
-          <p className="text-center text-sm text-muted-foreground">
-            Your answers are saved as you go.
-          </p>
+            </div>
+            {mapPanel}
+          </div>
         </div>
-      </div>
+      )}
+
+      <QuitTestDialog
+        open={quitDialogOpen}
+        onCancel={() => setQuitDialogOpen(false)}
+        onConfirmQuit={handleConfirmQuit}
+      />
     </div>
   );
 }

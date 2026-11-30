@@ -1,25 +1,11 @@
-// What each result means, in words a student can act on. The CEFR letters
-// are a rough guide only: thirty questions place a student, they do not
-// certify a level.
-
-export const LEVEL_ORDER = [
+export const LEVEL_ORDER: readonly TestLevel[] = [
   'beginner',
   'elementary',
   'intermediate',
   'advanced',
-] as const;
+];
 
-export type Level = (typeof LEVEL_ORDER)[number];
-
-type LevelCopy = {
-  name: string;
-  cefr: string;
-  summary: string;
-  canDo: string[];
-  next: string;
-};
-
-export const LEVELS: Record<Level, LevelCopy> = {
+export const LEVELS: Record<TestLevel, LevelCopy> = {
   beginner: {
     name: 'Beginner',
     cefr: 'A1',
@@ -66,6 +52,6 @@ export const LEVELS: Record<Level, LevelCopy> = {
   },
 };
 
-export function isLevel(value: string | null | undefined): value is Level {
-  return LEVEL_ORDER.includes(value as Level);
+export function isLevel(value: string | null | undefined): value is TestLevel {
+  return LEVEL_ORDER.includes(value as TestLevel);
 }
